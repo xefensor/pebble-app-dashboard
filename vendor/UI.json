@@ -1,26 +1,28 @@
 {
   "package": "pebble-xoce-ui",
-  "version": "0.1.3",
+  "version": "0.1.4-dev.3",
   "repository": "https://github.com/xefensor/pebble-lib-ui",
-  "artifact": "pebble-xoce-ui-0.1.3.tgz",
-  "archive": "pebble-xoce-ui-0.1.3.tgz",
-  "sha256": "915fe3fd4349bcac80c4f313771761ed682c51ae811417ff60f0bf0d31cdadb4",
-  "integrity": "sha512-p1Zl0w3qReTvUNssvblFIxut8LKk+cXknKnQf5+eWpN2mtPMbGwtAsjns1pmQ2TzbJVUYaetyUWoOf8u6tr/hg==",
+  "artifact": "pebble-xoce-ui-0.1.4-dev.3.tgz",
+  "archive": "pebble-xoce-ui-0.1.4-dev.3.tgz",
+  "sha256": "c4bf5242304cc0fa97dc588de6ec68af16bcd79818aa5b708831e5164b5c7c41",
+  "integrity": "sha512-1qzq8evRhUDpzOgOIc8hrj3NajzM7xC9zGr+nGTdS+X/Si0lPRy7b8val7ZY29uUTEv6nBEtjD5WlmlSe4u+vw==",
   "sdk": "4.44",
   "platforms": [
     "emery",
     "gabbro"
   ],
-  "source_commit": "53cf0916f77dabb39398abda999e7fbab743a5b1",
-  "status": "Local Round 2 development candidate from committed source; not published",
+  "source_commit": "f624ccf45c8d9d3dd9ae5115dc7d78fd03469629",
+  "status": "Local SDK 4.44 review candidate; not published",
   "source_candidate": {
     "inputs": {
       "LICENSE": "d98d3677d07448a915a4ec03e84d888c3e7ead3eaa8b371288705be3d497d40f",
       "include/metrics.h": "54ad7d31907d4ed207157319fec3f86c7f2cc9672302da2c440ec7ec9e6724fb",
+      "include/motion-clock.h": "c3b885502fcfa8b7ba6ba27b6fbb75aafd71350ede868f71dec538e0cbc79eb4",
       "include/native-type.h": "af04be5595e62131f590f5dd9209c92f2414bde1e8b5526286e1bdccc8f230bb",
       "include/pebble-xoce-ui.h": "2d803b6ea0e5296f76a5a65b8db707af9abeef5506b750fd2cf0b553f2eb5223",
+      "include/system-theme.h": "f72cd4e56bf90c1ea1f78f8d691fac2b3ce9670fa85708f8eb8a9484cbc67269",
       "package-lock.json": "96bdcd8d41bb4e43958bb0aa6ce09813206682f762c0f1c15f34c759c233aadf",
-      "package.json": "d2a7ffa88a304e31dc4a20347e58fa972446d94af69323300d801e1f2195a8f4",
+      "package.json": "f35957caaad96b2f4e171b20f853fefe61875c237e1500fde36d26970b088b57",
       "scripts/build.py": "212376c3d6193847d9e45fa6d8715c8b384bb1a465bf1e21fdc896993a4ba4b2",
       "scripts/package-release.py": "04e379e258445ab5dc543f1dfcad0170d34a71e9af7ab964f9f8603a9883cc1b",
       "scripts/repo_workflow.py": "ebcb19fba53849df2d46a3b543168d8047ed1b11b763f195aa38aaa5747d8219",
@@ -34,7 +36,7 @@
       "wscript": "7d54f4435bc1259c9e60a9b1d85ffa3243960424ad116b531362819107fcbf50"
     },
     "artifacts": {
-      "dist.zip": "bd057e87b3293c7693a9534dbd488a419c7a1b22f761e0d5cd52a0d86df7c27d"
+      "dist.zip": "1452d79a62a32c1c02cb5b83797ca68f8f22a66a49f7db99c4152f10509dbc95"
     }
   }
 }

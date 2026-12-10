@@ -12,11 +12,13 @@ function boot(initial, language = 'en', options = {}) {
   class Element {
     constructor(tag, attrs = {}) { this.tagName = tag.toUpperCase(); this.attrs = attrs; this.children = []; this.value = attrs.value || ''; this.type = attrs.type || ''; this.checked = false; this.disabled = false; this.hidden = 'hidden' in attrs; this.style = {setProperty() {}}; this.textContent = ''; all.push(this); }
     appendChild(child) { child.parentNode = this; this.children.push(child); if (this.tagName === 'SELECT' && this.children.length === 1) this.value = child.value; return child; }
-    set textContent(value) { this.textWrites=(this.textWrites||0)+1;this._text = value; this.children = []; }
+    set textContent(value) { this.textWrites=(this.textWrites||0)+1;this._text = value; if (this.children.some(child=>child.contains(document.activeElement))) document.activeElement=document.body; this.children = []; }
     get textContent() { return this._text; }
     setAttribute(name, value) { this.attrs[name] = value; }
     getAttribute(name) { return this.attrs[name] ?? null; }
     addEventListener() {}
+    get lastElementChild() {return this.children.at(-1);}
+    focus() {if(!this.disabled) document.activeElement=this;}
     getBoundingClientRect() { return {height:120}; }
     closest(selector) { return selector === '#pins' && this.parentNode ? this.parentNode.attrs.id === 'pins' ? this.parentNode : this.parentNode.closest(selector) : null; }
     contains(element) { return element === this || this.children.some(child => child.contains(element)); }
@@ -36,7 +38,7 @@ function boot(initial, language = 'en', options = {}) {
   const Pebble = {addEventListener:(type, fn) => {events[type] = fn;}, targets:() => state.deferTargets?new Promise(resolve=>state.targetRequests.push(resolve)):Promise.resolve([{id:'plugin'}, {id:'pkjs'}]), sendMessage:async (target, message) => {
     if (message.type === 'load_settings') return {ok:true,settings:state.saved,uiPreferences:{ok:true,settings:state.ui,saved:state.uiStored!==false,delivery:{applied:!!state.applied,pending:!state.applied}}};
     if(message.type==='getUiPreferences'||message.type==='retryUiPreferences'){state.reads.push(message.type);return {ok:true,settings:state.ui,saved:state.uiStored!==false,delivery:{applied:!!state.applied,pending:!state.applied}};}
-    if (message.type === 'catalogue') return {ok:true,catalogue:{plugins:[],instances:[],activities:[]}};
+    if (message.type === 'catalogue') return {ok:true,catalogue:{plugins:[],instances:[],activities:options.activities||[]}};
     if (message.type === 'save_settings') {
       state.writes.push({target, settings:structuredClone(message.settings)});
       if (state.reject) throw Error('uncertain write');
@@ -48,7 +50,7 @@ function boot(initial, language = 'en', options = {}) {
   const context = {window, document, location, navigator:{language}, Pebble, Promise, setTimeout:fn => {timers.set(++timer,fn); return timer;}, clearTimeout:id => timers.delete(id), console};
   vm.runInNewContext(html.match(/<script>([\s\S]*)<\/script>/)[1], context);
   events.ready({target:'plugin'});
-  return {byId, state, window, location, document,tick(){const entry=timers.entries().next().value;assert.ok(entry);timers.delete(entry[0]);entry[1]();}, async flush() {for(let i=0;i<30;i++) await Promise.resolve();}, change(value) {byId.dark.value=value; byId.dark.onchange();}};
+  return {byId, state, window, location, document,timerCount:()=>timers.size,tick(){const entry=timers.entries().next().value;assert.ok(entry);timers.delete(entry[0]);entry[1]();}, async flush() {for(let i=0;i<30;i++) await Promise.resolve();}, change(value) {byId.dark.value=value; byId.dark.onchange();}};
 }
 for (const locale of ['en', 'cs']) test('appearance selector preserves boolean persistence, confirmed stay-open Save and reopen in '+locale, async () => {
   const initial=settings.defaults(); initial.dark=true;
@@ -113,9 +115,54 @@ test('delayed delivery target discovery cannot dispatch across edit and Save',as
 });
 test('unchanged delivery polls do not rewrite the live status and loaded Follow stays compatible',async()=>{
  const legacy={version:2,textSize:'follow',appearance:'follow',lastExplicit:'dark'},ui=boot(settings.defaults(),'en',{ui:legacy});await ui.flush();
- assert.equal(ui.byId.dark.value,'follow');assert.equal(ui.byId['appearance-follow'].disabled,true);
- assert.equal(ui.byId['appearance-follow'].textContent,'Follow Pebble — Dark');
+ assert.equal(ui.byId.dark.value,'follow');assert.equal(ui.byId['appearance-follow'].disabled,false);
+ assert.equal(ui.byId['appearance-follow'].textContent,'Follow Pebble');
  const writes=ui.byId['display-status'].textWrites;ui.tick();await ui.flush();assert.equal(ui.byId['display-status'].textWrites,writes);
  ui.byId['text-size'].value='large';ui.byId['text-size'].onchange();ui.byId.save.onclick();await ui.flush();
  assert.equal(ui.state.ui.appearance,'follow');assert.equal(ui.state.ui.lastExplicit,'dark');
+});
+
+test('Accent Color uses existing Appearance Save without changing theme or pin settings',async()=>{
+ const initial=settings.defaults();initial.dark=true;
+ const ui=boot(initial);await ui.flush();
+ const accent=ui.byId['accent-color'];assert.equal(accent.value,'0');
+ accent.value='8';accent.onchange();assert.equal(ui.byId['accent-swatch'].style.backgroundColor,'#aa55ff');
+ assert.equal(ui.byId.save.disabled,false);ui.byId.save.onclick();await ui.flush();
+ assert.deepEqual(ui.state.ui,{version:2,textSize:'follow',appearance:'dark',lastExplicit:'dark',accentColor:8});
+ assert.deepEqual(ui.state.saved,initial);
+ const reopened=boot(ui.state.saved,'en',{ui:ui.state.ui});await reopened.flush();
+ const selected=reopened.byId['accent-color'];assert.equal(selected.value,'8');
+ selected.value='0';selected.onchange();reopened.byId.discard.onclick();assert.equal(selected.value,'8');
+ selected.value='0';selected.onchange();reopened.byId.save.onclick();await reopened.flush();
+ assert.equal(reopened.state.ui.accentColor,0);
+});
+
+
+test('reordering keeps keyboard focus on the moved pin, never rebuilding the activity list',async()=>{
+ const ui=boot(settings.defaults());await ui.flush();
+ const list=ui.byId.pins,other=ui.byId.activities,writes=other.textWrites;
+ const name=list.children[0].children[0].children[0].textContent;
+ const move=list.children[0].children[2].children[2];move.focus();move.onclick();
+ assert.equal(list.children[1].children[0].children[0].textContent,name);
+ const arrows=list.children[1].children[2].children;
+ assert.equal(ui.document.activeElement,arrows[2].disabled?arrows[1]:arrows[2]);
+ assert.equal(other.textWrites,writes);assert.equal(ui.byId.save.disabled,false);
+ const remove=arrows[3];remove.focus();remove.onclick();
+ assert.equal(ui.document.activeElement,list.children[Math.min(1,list.children.length-1)].children[2].children[0]);
+ assert.equal(other.textWrites,writes);
+});
+
+test('moving an activity focuses its remaining arrow at the list boundary',async()=>{
+ const ui=boot(settings.defaults(),'en',{activities:[{key:'01234567-89ab-cdef-0123-456789abcdef',name:'Timer'}]});await ui.flush();
+ const list=ui.byId.activities,other=ui.byId.pins,writes=other.textWrites;
+ const down=list.children[0].children[1].children[1];down.focus();down.onclick();
+ assert.equal(ui.document.activeElement,list.children[1].children[1].children[0]);
+ assert.equal(other.textWrites,writes);assert.equal(ui.byId.save.disabled,false);
+});
+
+test('confirmed appearance does not keep querying the phone bridge',async()=>{
+ const ui=boot(settings.defaults());await ui.flush();assert.ok(ui.timerCount());
+ ui.state.applied=true;ui.tick();await ui.flush();
+ assert.equal(ui.state.reads.length,1);assert.equal(ui.byId['display-status'].textContent,'Applied on watch');
+ assert.equal(ui.timerCount(),0);
 });

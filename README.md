@@ -64,7 +64,7 @@ npm run check:artifact
 ```
 
 [Contributor guide](CONTRIBUTING.md) · [Release workflow](docs/RELEASING.md) · [History index](docs/history/index.md).
-Development outputs belong in ignored `build/`; published archives stay frozen. The current bundled UI package is 0.1.3; Activities is bundled at 0.4.5.
+Development outputs belong in ignored `build/`; published archives stay frozen. The current bundled UI package is 0.1.4-dev.3; Activities is bundled at 0.4.6-dev.4.
 
 ## Licence
 

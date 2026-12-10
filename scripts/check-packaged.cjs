@@ -78,6 +78,26 @@ async function main(){
   settings.save(storage,{...settings.load(storage),activityOrder:['builtin:music'],notificationPreview:true});
   let reordered;events.configmessage({data:{type:'reload_settings'},respond:value=>reordered=value});await settle();assert.equal(reordered.ok,true);
   send(protocol.op.VIEW,3,{[P.DB_MODE]:0});await settle();assert.equal(frame().items.length,4);music=frame().items[0];assert.ok(music.flags&F.MEDIA);
+  const displaySettings=settings.load(storage),previousSubscriptions=subscriptions.slice();
+  const previousCount=sent.filter(value=>value[P.DB_DATA]).length;
+  let displayReply;events.configmessage({data:{type:'save_settings',settings:displaySettings},respond:value=>displayReply=value});await settle();
+  assert.equal(displayReply.ok,true);assert.equal(sent.filter(value=>value[P.DB_DATA]).length,previousCount);
+  events.configmessage({data:{type:'save_settings',settings:{...displaySettings,dark:true}},respond:value=>displayReply=value});await settle();
+  assert.equal(displayReply.ok,true);
+  const updated=sent.filter(value=>value[P.DB_DATA]);
+  assert.equal(updated.length,previousCount+1);assert.equal(Buffer.from(updated.at(-1)[P.DB_DATA])[23],1);
+  assert.deepEqual(frame().items[0],music);assert.deepEqual(subscriptions,previousSubscriptions);
+  assert.ok(subscriptions.some(entry=>!entry.closed&&entry.request.category==='activity'));
+  const accented={version:2,textSize:'follow',appearance:'dark',lastExplicit:'dark',accentColor:8};
+  events.configmessage({data:{type:'save_settings',settings:{...displaySettings,dark:true},uiPreferences:accented},respond:value=>displayReply=value});await settle();
+  assert.equal(displayReply.ok,true);assert.equal(displayReply.uiPreferences.delivery.applied,false);
+  const preferenceWire=sent.filter(value=>value.DB_UI_PREFERENCES).at(-1).DB_UI_PREFERENCES;
+  assert.equal(preferenceWire.length,24);assert.equal(preferenceWire[20],8);
+  events.appmessage({payload:{DB_UI_PREFERENCES_RESULT:preferenceWire}});await settle();
+  events.configmessage({data:{type:'getUiPreferences'},respond:value=>displayReply=value});await settle();
+  assert.equal(displayReply.settings.accentColor,8);assert.equal(displayReply.uiPreferences,undefined);
+  assert.equal(displayReply.delivery.applied,true);
+  assert.deepEqual(frame().items[0],music);assert.deepEqual(subscriptions,previousSubscriptions);
   const action={ [P.DB_TOKEN]:music.token,[P.DB_VERSION]:music.version,[P.DB_ACTION]:1};
   send(protocol.op.ACTION,4,action);await settle();send(protocol.op.ACTION,4,action);await settle();
   assert.equal(calls.length,1);assert.equal(calls[0].action,'set_playing');assert.equal(calls[0].args.on,false);assert.equal(frame().items[0].value,'Paused');assert.equal(frame().mode,0);
@@ -122,7 +142,7 @@ async function main(){
   frames.forEach((message,index)=>fs.writeFileSync(path.join(framesDir,String(index).padStart(4,'0')+'.bin'),Buffer.from(message[P.DB_DATA])));
   const report={result:'PASS',scope:'Actual PBW phone and settings-plugin JavaScript executed with isolated fictional SDK sources/actions; not a live phone or physical watch test.',version:pkg.version,
     pbwSha256:crypto.createHash('sha256').update(fs.readFileSync(pbw)).digest('hex'),phoneSha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(packed,'pebble-js-app.js'))).digest('hex'),
-    proofs:{realActivitiesProviderAndConsumer:true,metadataOnlyPKJSConfiguration:true,inactiveInstalledProviderDiscovery:true,closedWatchSettingsPublicCatalogueCache:true,overviewFourItems:true,overviewOneActivityOneNotificationTwoPins:true,fullCatalogueRetained:true,sourceCountdownAnchors:true,artworkBridge:true,privateBodyOptOut:true,musicCommandOnceAndConfirmedReading:true,musicTapDirectFromSnapshot:true,musicHoldVerifiedApp:true,findPhoneExplicitOnly:true,associatedAppDestination:true,notificationPrivateWithdrawalRetainsPublicLauncher:true,emptyNotificationLauncherOpensExactNativeApp:true,notificationPreviewOptOutKeepsLauncherWithoutSubscription:true,liveSettingsReload:true,pagedPins:true,privateContentNeverPersisted:true,bundledSettingsPlugin:true,legacyRepairExplicitOnly:true,noCommandsAfterCancel:true},
+    proofs:{realActivitiesProviderAndConsumer:true,metadataOnlyPKJSConfiguration:true,inactiveInstalledProviderDiscovery:true,closedWatchSettingsPublicCatalogueCache:true,overviewFourItems:true,overviewOneActivityOneNotificationTwoPins:true,fullCatalogueRetained:true,sourceCountdownAnchors:true,artworkBridge:true,privateBodyOptOut:true,musicCommandOnceAndConfirmedReading:true,musicTapDirectFromSnapshot:true,musicHoldVerifiedApp:true,findPhoneExplicitOnly:true,associatedAppDestination:true,notificationPrivateWithdrawalRetainsPublicLauncher:true,emptyNotificationLauncherOpensExactNativeApp:true,notificationPreviewOptOutKeepsLauncherWithoutSubscription:true,liveSettingsReload:true,appearanceKeepsLiveSources:true,accentPreferenceUsesExactWatchReceiptWithoutSourceReset:true,unchangedSettingsNoSnapshot:true,pagedPins:true,privateContentNeverPersisted:true,bundledSettingsPlugin:true,legacyRepairExplicitOnly:true,noCommandsAfterCancel:true},
     actualEncodedFrameCount:frames.length,mockInvocations:calls.map(call=>({plugin:call.plugin,action:call.action}))};
   fs.mkdirSync(qaOutput,{recursive:true});fs.writeFileSync(path.join(qaOutput,'packaged-runtime.json'),JSON.stringify(report,null,2)+'\n');
   console.log('Packaged Dashboard runtime: PASS');

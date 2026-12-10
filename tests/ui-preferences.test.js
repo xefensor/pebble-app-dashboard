@@ -107,3 +107,25 @@ test('a failed reset revision cancels the previous receipt wait and ignores its 
  s.ack(0);assert.equal(s.request('getUiPreferences').delivery.applied,false);
  s.fail(false);s.request('retryUiPreferences');s.ack();assert.equal(s.request('getUiPreferences').delivery.applied,true);
 });
+
+test('accent choices retain the existing wire for unselected defaults and round-trip all exact palette IDs',()=>{
+ const old=prefs.encode(large,42);
+ assert.equal(old.length,20);
+ for(let id=0;id<=10;id++){
+   const look={...large,accentColor:id},bytes=prefs.encode(look,42);
+   assert.equal(bytes.length,24);assert.deepEqual(bytes.slice(0,4),[2,4,0,0]);assert.equal(bytes[20],id);
+   assert.deepEqual(prefs.decode(bytes).settings,look);
+   const broken=bytes.slice();broken[21]=1;assert.equal(prefs.decode(broken),null);
+ }
+ for(const invalid of [-1,11,1.5,'1',null])assert.equal(prefs.normalize({...large,accentColor:invalid}),null);
+ const s=setup();s.request('saveUiPreferences',{...large,accentColor:8});
+ const nonAccentReceipt=prefs.encode(large,prefs.decode(s.sent.at(-1).message.DB_UI_PREFERENCES).revision);
+ assert.equal(s.controller.receive(nonAccentReceipt),false);
+ assert.equal(s.request('getUiPreferences').delivery.applied,false);
+ assert.equal(s.ack(),true);
+ s.request('saveUiPreferences',{...light,textSize:'small'});
+ assert.equal(s.request('getUiPreferences').settings.accentColor,8,'legacy writes never delete the choice');
+ assert.equal(s.ack(),true);
+ s.request('saveUiPreferences',{...light,accentColor:0});assert.equal(s.ack(),true);
+ assert.equal(setup(s.map,false).request('getUiPreferences').settings.accentColor,0,'explicit reset is durable');
+});

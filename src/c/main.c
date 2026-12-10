@@ -1,4 +1,6 @@
 #include <pebble.h>
+#include <pebble-xoce-ui/system-theme.h>
+static XoceUiSystemTheme s_system_theme;
 #include "localization.h"
 #include <pebble-xoce-ui/pebble-xoce-ui.h>
 #include <stdlib.h>
@@ -11,6 +13,7 @@
 #include "dashboard_ui_preferences.h"
 
 #include "app_geometry.h"
+#include "dashboard_battery.h"
 #define SCREEN_W APP_SCREEN_W
 #define SCREEN_H APP_SCREEN_H
 #define CONTENT_W (SCREEN_W - ACTION_BAR_WIDTH)
@@ -63,6 +66,7 @@ static const DbState *s_paint_state;
 static const Command *s_paint_command;
 static bool s_paint_guide;
 static DbState s_state;
+static DbWatchBattery s_watch_battery;
 static uint32_t s_counter;
 static Outbound s_queue[OUTBOX_CAPACITY];
 static uint8_t s_queue_count;
@@ -80,7 +84,7 @@ static DbPress s_press;
 static unsigned s_text_size;
 static PreferredContentSize s_system_text_size;
 static DashboardUiPreferences s_ui_preferences;
-static uint8_t s_ui_reply[DASHBOARD_UI_PREFERENCES_BYTES];
+static uint8_t s_ui_reply[DASHBOARD_UI_PREFERENCES_BYTES],s_ui_reply_size;
 static bool s_ui_pending,s_ui_sending,s_ui_error;
 static unsigned s_ui_attempts;
 static uint32_t s_ui_generation,s_ui_flight;
@@ -91,7 +95,6 @@ static uint32_t s_last_tick;
 typedef struct {uint32_t started;uint8_t offset;bool held,releasing;} ButtonMotion;
 static AppTimer *s_button_motion_timer;
 static ButtonMotion s_buttons[3];
-static const uint8_t s_font_points[]={18,18,24,18,18,24,20,26,26,24,32,42,18,28,36};
 static MenuLayer *s_collection_menu[2];
 static ScrollLayer *s_snapshot_scroll;
 static Layer *s_snapshot_body,*s_guide_body;
@@ -195,6 +198,29 @@ static GColor foreground(void){return (*s_paint_state).snapshot.dark?GColorWhite
 static GColor muted(void){return foreground();}
 static GColor stroke(void){return (*s_paint_state).snapshot.dark?GColorDarkGray:GColorLightGray;}
 static GColor accent(void){return (*s_paint_state).snapshot.dark?GColorTiffanyBlue:GColorJaegerGreen;}
+static GColor focus_fill(void){
+  switch(s_ui_preferences.accent_color){
+    case 1:return GColorSunsetOrange;
+    case 2:return GColorChromeYellow;
+    case 3:return GColorYellow;
+    case 4:return GColorGreen;
+    case 5:return GColorCyan;
+    case 6:return GColorVividCerulean;
+    case 7:return GColorBabyBlueEyes;
+    case 8:return GColorLavenderIndigo;
+    case 9:return GColorShockingPink;
+    case 10:return GColorBrilliantRose;
+    default:return foreground();
+  }
+}
+static GColor focus_ink(void){
+  if(!s_ui_preferences.accent_color)return background();
+  // Choose the higher contrast on the actual 2-bit-per-channel watch colour.
+  static const unsigned linear[]={0,91,402,1000};
+  const uint8_t color=focus_fill().argb;
+  const unsigned luma=2126u*linear[(color>>4)&3]+7152u*linear[(color>>2)&3]+722u*linear[color&3];
+  return luma>=1790000u?GColorBlack:GColorWhite;
+}
 static XoceUiTypeRole font_role(unsigned index) {
   return index==13?XOCE_UI_TYPE_HEADER:index==1||index==4?XOCE_UI_TYPE_MENU_SUBTITLE:
       index==2||index==5||index==9?XOCE_UI_TYPE_MENU_TITLE:XOCE_UI_TYPE_FOOTER;
@@ -224,10 +250,9 @@ static void fit_text(char text[265],const char *value,unsigned index,int width){
       text[n]=0;}
   }
 }
-static void paint_text(GContext *ctx,const char *value,unsigned index,int x,int baseline,int width,GColor color,GTextAlignment alignment){
-  const int height=text_size(value,index,width).h;
+static void paint_line(GContext *ctx,const char *value,unsigned index,GRect frame,GColor color,GTextAlignment align){
   graphics_context_set_text_color(ctx,color);
-  graphics_draw_text(ctx,value,font_at(index),GRect(x,baseline-height,width,height),GTextOverflowModeWordWrap,alignment,NULL);
+  graphics_draw_text(ctx,value,font_at(index),frame,GTextOverflowModeWordWrap,align,NULL);
 }
 static int ink_height(const char *value,unsigned index,int width){
   char fitted[265];fit_text(fitted,value,index,width);return text_size(fitted,index,width).h;
@@ -235,22 +260,13 @@ static int ink_height(const char *value,unsigned index,int width){
 static void text_top(GContext *ctx,const char *value,unsigned index,int x,int top,int width,GColor color,GTextAlignment align){
   if(width<=0)return;
   char fitted[265];fit_text(fitted,value,index,width);const int height=text_size(fitted,index,width).h;
-  paint_text(ctx,fitted,index,x,top+height,width,color,align);
+  paint_line(ctx,fitted,index,GRect(x,top,width,height),color,align);
 }
 static void text_box(GContext *ctx,const char *value,unsigned index,GRect bounds,GColor color,GTextAlignment align){
   if(bounds.size.w<=0)return;
-  const int height=ink_height(value,index,bounds.size.w);
-  text_top(ctx,value,index,bounds.origin.x,bounds.origin.y+(bounds.size.h-height)/2,bounds.size.w,color,align);
-}
-static bool clock_chars(const char *text){
-  for(const unsigned char *p=(const unsigned char *)text;*p;++p)if((*p<'0'||*p>'9')&&*p!=':')return false;
-  return true;
-}
-static unsigned value_index(const char *value,int width,unsigned preferred){
-  static const unsigned clocks[]={11,14,10,8,7},bodies[]={13,9,5,4};
-  const unsigned *choices=clock_chars(value)?clocks:bodies;unsigned count=clock_chars(value)?5:4;
-  for(unsigned i=0;i<count;i++){unsigned index=choices[i];if(s_font_points[index]<=preferred&&width_of(value,index)<=width)return index;}
-  return 4;
+  char fitted[265];fit_text(fitted,value,index,bounds.size.w);
+  const int height=text_size(fitted,index,bounds.size.w).h;
+  paint_line(ctx,fitted,index,GRect(bounds.origin.x,bounds.origin.y+(bounds.size.h-height)/2,bounds.size.w,height),color,align);
 }
 static void fill(GContext *ctx,GRect bounds,GColor color,int radius){graphics_context_set_fill_color(ctx,color);graphics_fill_rect(ctx,bounds,radius,GCornersAll);}
 static void edge(GContext *ctx,GRect bounds,GColor color,int radius){graphics_context_set_stroke_color(ctx,color);graphics_context_set_stroke_width(ctx,1);graphics_draw_round_rect(ctx,bounds,radius);}
@@ -258,7 +274,7 @@ static void segment(GContext *ctx,int x,int y,int x2,int y2,GColor color){graphi
 static bool item_selected(const DbItem *item){return item&&(*s_paint_state).selected_token==item->token&&!(*s_paint_state).loading&&!(*s_paint_state).selection_lost;}
 static GColor panel(GContext *ctx,const DbItem *item,GRect bounds,bool outlined){
   if(item_selected(item)){
-    fill(ctx,bounds,foreground(),0);return background();
+    fill(ctx,bounds,focus_fill(),0);return focus_ink();
   }
   if(outlined)edge(ctx,bounds,stroke(),0);
   return foreground();
@@ -282,7 +298,15 @@ static XoceUiIcon content_icon(uint8_t kind){
 static void symbol(GContext *ctx,uint8_t kind,int x,int y,int size,GColor color){
   xoce_ui_draw_icon(ctx,content_icon(kind),GPoint(x+size/2,y+size/2),size,color);
 }
+static void watch_gauge(GContext *ctx,int x,int y,int size,GColor ink){
+  const int width=size-5,height=size/2,at=y+(size-height)/2;
+  edge(ctx,GRect(x,at,width,height),ink,1);
+  fill(ctx,GRect(x+width,at+(height-4)/2,3,4),ink,0);
+  const int fill_width=(int)((width-4)*s_watch_battery.percent+50)/100;
+  if(fill_width)fill(ctx,GRect(x+2,at+2,fill_width,height-4),ink,0);
+}
 static void picture(GContext *ctx,const DbItem *item,int x,int y,int size,GColor fallback){
+  if((item->flags&DB_LOCAL_WATCH)&&db_item_current(item,utc_now())){watch_gauge(ctx,x+1,y,size-2,fallback);return;}
   if(!item->width||!item->height||!db_item_current(item,utc_now())){symbol(ctx,item->kind,x,y,size,fallback);return;}
   const GRect fitted=xoce_ui_fit_image(GRect(x,y,size,size),item->width,item->height);
   const int width=fitted.size.w,height=fitted.size.h;
@@ -342,9 +366,26 @@ static void header(GContext *ctx){
   if(!APP_CENTER_FOCUSED)segment(ctx,0,layout.height-1,CONTENT_W,layout.height-1,stroke());
 }
 static bool control_available(const DbItem *item,unsigned index){const uint16_t bits[]={DB_MEDIA_PREVIOUS,DB_MEDIA_TOGGLE,DB_MEDIA_NEXT};return item&&index<3&&(item->flags&bits[index])&&db_item_actionable(item,utc_now());}
-static void item_value(const DbItem *item,char *value,size_t size){
-  if(item->flags&DB_LOCAL_WATCH){BatteryChargeState battery=battery_state_service_peek();snprintf(value,size,"%u%%",battery.charge_percent);return;}
-  db_item_value(item,utc_now(),value,size);
+static void item_value_at(const DbItem *item,uint32_t now,char *value,size_t size){
+  if(item->flags&DB_LOCAL_WATCH){snprintf(value,size,"%u%%",s_watch_battery.percent);return;}
+  db_item_value(item,now,value,size);
+}
+static void item_value(const DbItem *item,char *value,size_t size){item_value_at(item,utc_now(),value,size);}
+enum { WATCH_POWER_WIDTH=14 };
+static DbWatchPower watch_power(const DbItem *item){
+  return item&&(item->flags&DB_LOCAL_WATCH)&&!(item->flags&DB_UNAVAILABLE)?s_watch_battery.power:DB_WATCH_UNPLUGGED;
+}
+static void draw_watch_power(GContext *ctx,DbWatchPower power,int x,int y,GColor ink){
+  if(power==DB_WATCH_CHARGING){
+    segment(ctx,x+8,y-6,x+4,y,ink);
+    segment(ctx,x+4,y,x+8,y,ink);
+    segment(ctx,x+8,y,x+4,y+6,ink);
+  }else if(power==DB_WATCH_PLUGGED){
+    segment(ctx,x+4,y-5,x+4,y-2,ink);
+    segment(ctx,x+8,y-5,x+8,y-2,ink);
+    fill(ctx,GRect(x+3,y-2,7,5),ink,1);
+    segment(ctx,x+6,y+3,x+6,y+6,ink);
+  }
 }
 static void media_identity(const DbItem *item,char *out,size_t size) {
   const char *identity=item->subtitle[0]?item->subtitle:item->name;
@@ -365,6 +406,7 @@ typedef struct {
   const DbItem *item;
   char title[265],detail[265],value[64];
   unsigned title_font,value_font;
+  DbWatchPower power;
   int title_height,value_height,value_width,label_width,detail_height,height;
 } SnapshotRow;
 static const DbItem *snapshot_item(unsigned slot){
@@ -376,35 +418,46 @@ static const DbItem *snapshot_item(unsigned slot){
   }
   return NULL;
 }
-static void snapshot_row(unsigned slot,SnapshotRow *row){
+static void snapshot_row(unsigned slot,SnapshotRow *row,uint32_t now){
   memset(row,0,sizeof(*row));row->item=snapshot_item(slot);const DbItem *item=row->item;
   row->title_font=slot==0?5:4;row->value_font=5;
   if(!item){
     clean_text(row->title,sizeof(row->title),app_text(slot==0?"Nothing active":slot==1?"No notifications":slot==2?"Choose pins":"on phone"));
     row->title_font=4;
-  }else if(!db_item_current(item,utc_now())){
+  }else if(!db_item_current(item,now)){
     clean_text(row->title,sizeof(row->title),app_text(slot==0?"Activity unavailable":slot==1?"Notifications":"No data"));
     if(slot==1)clean_text(row->detail,sizeof(row->detail),app_text("No preview"));
   }else{
     clean_text(row->title,sizeof(row->title),item->title[0]?item->title:item->name);
     if(slot==0&&(item->flags&DB_IS_MEDIA))media_identity(item,row->detail,sizeof(row->detail));
     else if(slot!=1){
-      item_value(item,row->value,sizeof(row->value));
+      item_value_at(item,now,row->value,sizeof(row->value));
       if(slot==0)clean_text(row->detail,sizeof(row->detail),item->subtitle);
     }else{
       if(!row->title[0])clean_text(row->title,sizeof(row->title),app_text("Notifications"));
       clean_text(row->detail,sizeof(row->detail),(item->flags&DB_PRIVATE)?(item->subtitle[0]?item->subtitle:app_text("New notification")):app_text(item->subtitle));
     }
   }
+  /* A real timer leads Snapshot, but a long elapsed value must leave a
+   * readable label. Never change type for arbitrary readings like 15°C. */
+  GSize value_size=row->value[0]?text_size(row->value,row->value_font,2048):GSizeZero;
+  if(slot==0&&item&&item->clock_mode&&row->value[0]){
+    const unsigned scale=s_text_size==2u?10u:7u;
+    const GSize clock=text_size(row->value,scale,2048);
+    if(clock.w<=CONTENT_W-47-46&&clock.h>=value_size.h){row->value_font=scale;value_size=clock;}
+  }
   /* Reserve complete values and units first. Only labels/previews ellipsize;
    * an atomic value that cannot fit uses the existing localized overflow. */
-  if(row->value[0]&&width_of(row->value,row->value_font)>CONTENT_W-47){
+  if(value_size.w>CONTENT_W-47){
     clean_text(row->value,sizeof(row->value),app_text("Too long"));row->value_font=4;
+    value_size=text_size(row->value,row->value_font,2048);
   }
-  row->value_width=row->value[0]?width_of(row->value,row->value_font):0;
-  row->label_width=CONTENT_W-47-(row->value_width?row->value_width+6:0);
+  row->value_width=value_size.w;
+  row->power=row->value_width?watch_power(item):DB_WATCH_UNPLUGGED;
+  row->label_width=CONTENT_W-47-(row->value_width?row->value_width+6:0)-
+      (row->power?WATCH_POWER_WIDTH:0);
   row->title_height=text_size("Ag",row->title_font,2048).h;
-  row->value_height=row->value[0]?text_size(row->value,row->value_font,2048).h:0;
+  row->value_height=value_size.h;
   row->height=row->title_height>row->value_height?row->title_height:row->value_height;
   if(row->height<24)row->height=24;
   row->height+=8;
@@ -412,15 +465,19 @@ static void snapshot_row(unsigned slot,SnapshotRow *row){
 /* One bounded formatter is reused; retaining four complete strings wastes 2 KiB
  * of Duo's heap budget. Only row geometry survives between the two passes. */
 static SnapshotRow s_snapshot_row;
-static void snapshot_layout(int heights[4],int details[4],int viewport){
-  int used=0;
-  for(unsigned slot=0;slot<4;++slot){snapshot_row(slot,&s_snapshot_row);heights[slot]=s_snapshot_row.height;details[slot]=0;used+=heights[slot];}
+static void snapshot_layout(int heights[4],int details[4],int viewport,uint32_t now){
+  int used=0;bool has_detail[2]={false,false};
+  for(unsigned slot=0;slot<4;++slot){
+    snapshot_row(slot,&s_snapshot_row,now);heights[slot]=s_snapshot_row.height;details[slot]=0;used+=heights[slot];
+    if(slot<2)has_detail[slot]=s_snapshot_row.detail[0]!=0;
+  }
   /* A supporting line is optional. Activity identity has first claim, then
    * the notification preview; selection never changes these allocations. */
-  for(unsigned slot=0;slot<2;++slot){
-    snapshot_row(slot,&s_snapshot_row);if(!s_snapshot_row.detail[0])continue;
+  if(has_detail[0]||has_detail[1]){
     const int height=text_size("Ag",4,2048).h;
-    if(used+4+height<=viewport){details[slot]=height;heights[slot]+=4+height;used+=4+height;}
+    for(unsigned slot=0;slot<2;++slot)if(has_detail[slot]&&used+4+height<=viewport){
+      details[slot]=height;heights[slot]+=4+height;used+=4+height;
+    }
   }
   for(unsigned slot=0;slot<4&&used<viewport;++slot){
     const int extra=(viewport-used)/(4-slot);heights[slot]+=extra;used+=extra;
@@ -428,11 +485,12 @@ static void snapshot_layout(int heights[4],int details[4],int viewport){
 }
 static void snapshot_body_draw(Layer *layer,GContext *ctx){
   paint_begin(DB_OVERVIEW);fill(ctx,layer_get_bounds(layer),background(),0);int top=0;
-  int heights[4],details[4];snapshot_layout(heights,details,layer_get_bounds(layer).size.h-(APP_CENTER_FOCUSED?12:0));
+  const uint32_t now=utc_now(); /* Fit and paint the same clock reading across a second boundary. */
+  int heights[4],details[4];snapshot_layout(heights,details,layer_get_bounds(layer).size.h-(APP_CENTER_FOCUSED?12:0),now);
   for(unsigned slot=0;slot<4;++slot){
 #ifdef PBL_ROUND
     {
-    snapshot_row(slot,&s_snapshot_row);
+    snapshot_row(slot,&s_snapshot_row,now);
     SnapshotRow *r=&s_snapshot_row;
     const int first=heights[slot]-(details[slot]?details[slot]+4:0);
     const int line_h=r->title_height>r->value_height?r->title_height:r->value_height;
@@ -442,15 +500,20 @@ static void snapshot_body_draw(Layer *layer,GContext *ctx){
     if(r->value_width>band.size.w) {
       clean_text(r->value,sizeof(r->value),app_text("Too long"));r->value_font=4;r->value_width=width_of(r->value,4);
     }
-    const int icon=(band.size.w-r->value_width>=72)?30:0;
-    const int label=band.size.w-icon-(r->value_width?r->value_width+6:0);
+    const int power_width=r->power&&band.size.w>=r->value_width+WATCH_POWER_WIDTH?WATCH_POWER_WIDTH:0;
+    const int room=band.size.w-r->value_width-power_width;
+    const bool watch=r->item&&(r->item->flags&DB_LOCAL_WATCH);
+    const int icon=room>=72?30:watch&&room>=58?22:0;
+    const int label=band.size.w-icon-(r->value_width?r->value_width+6:0)-power_width;
     const GColor ink=panel(ctx,r->item,GRect(band.origin.x,top,band.size.w,heights[slot]),false);
     if(icon) {
-      if(r->item)picture(ctx,r->item,band.origin.x,line_y+(line_h-24)/2,24,ink);
+      if(r->item)picture(ctx,r->item,band.origin.x,line_y+(line_h-(icon-6))/2,icon-6,ink);
       else symbol(ctx,slot==1?DB_NOTICE:DB_GENERIC,band.origin.x,line_y+(line_h-24)/2,24,ink);
     }
     text_box(ctx,r->title,r->title_font,GRect(band.origin.x+icon,line_y,label,line_h),ink,GTextAlignmentLeft);
-    if(r->value[0])text_box(ctx,r->value,r->value_font,GRect(band.origin.x+band.size.w-r->value_width,line_y,r->value_width,line_h),ink,GTextAlignmentRight);
+    const int value_x=band.origin.x+band.size.w-r->value_width;
+    if(power_width)draw_watch_power(ctx,r->power,value_x-power_width,line_y+line_h/2,ink);
+    if(r->value[0])text_box(ctx,r->value,r->value_font,GRect(value_x,line_y,r->value_width,line_h),ink,GTextAlignmentRight);
     if(details[slot]) {
       GRect detail=xoce_ui_circle_band(APP_SCREEN_FRAME,GRect(8,APP_HEADER_HEIGHT+top+first,CONTENT_W-16,details[slot]),6);
       text_top(ctx,r->detail,4,detail.origin.x,top+first,detail.size.w,ink,GTextAlignmentCenter);
@@ -461,13 +524,15 @@ static void snapshot_body_draw(Layer *layer,GContext *ctx){
     continue;
     }
 #endif
-    snapshot_row(slot,&s_snapshot_row);s_snapshot_row.height=heights[slot];s_snapshot_row.detail_height=details[slot];
+    snapshot_row(slot,&s_snapshot_row,now);s_snapshot_row.height=heights[slot];s_snapshot_row.detail_height=details[slot];
     const SnapshotRow *row=&s_snapshot_row;const GColor ink=panel(ctx,row->item,GRect(0,top,CONTENT_W,row->height),false);
     const int first=row->height-(row->detail_height?row->detail_height+4:0);
     if(row->item)picture(ctx,row->item,9,top+(first-24)/2,24,ink);
     else symbol(ctx,slot==1?DB_NOTICE:DB_GENERIC,9,top+(first-24)/2,24,ink);
     text_box(ctx,row->title,row->title_font,GRect(40,top,row->label_width,first),ink,GTextAlignmentLeft);
-    if(row->value[0])text_box(ctx,row->value,row->value_font,GRect(CONTENT_W-7-row->value_width,top,row->value_width,first),ink,GTextAlignmentRight);
+    const int value_x=CONTENT_W-7-row->value_width;
+    if(row->power)draw_watch_power(ctx,row->power,value_x-WATCH_POWER_WIDTH,top+first/2,ink);
+    if(row->value[0])text_box(ctx,row->value,row->value_font,GRect(value_x,top,row->value_width,first),ink,GTextAlignmentRight);
     if(row->detail_height)text_top(ctx,row->detail,4,40,top+first,CONTENT_W-47,ink,GTextAlignmentLeft);
     top+=row->height;segment(ctx,8,top-1,CONTENT_W-8,top-1,stroke());
   }
@@ -521,8 +586,13 @@ static void __attribute__((unused)) list_row(GContext *ctx,const DbItem *item,in
   const int top=y+(height-row.title_height-(row.detail_height?4+row.detail_height:0))/2;
   graphics_context_set_text_color(ctx,ink);
   graphics_draw_text(ctx,row.title,font_at(5),GRect(40,top,119,row.title_height),GTextOverflowModeWordWrap,GTextAlignmentLeft,NULL);
-  if(row.detail_height)graphics_draw_text(ctx,row.detail,font_at(4),GRect(40,top+row.title_height+4,119,row.detail_height),
-      GTextOverflowModeTrailingEllipsis,GTextAlignmentLeft,NULL);
+  if(row.detail_height){
+    const DbWatchPower power=watch_power(item);const int offset=power?WATCH_POWER_WIDTH:0;
+    const int detail_y=top+row.title_height+4;
+    if(power)draw_watch_power(ctx,power,40,detail_y+row.detail_height/2,ink);
+    graphics_draw_text(ctx,row.detail,font_at(4),GRect(40+offset,detail_y,119-offset,row.detail_height),
+        GTextOverflowModeTrailingEllipsis,GTextAlignmentLeft,NULL);
+  }
 }
 static uint16_t collection_count(MenuLayer *menu,uint16_t section,void *context){
   (void)menu;(void)section;paint_begin((unsigned)(uintptr_t)context);unsigned count=(*s_paint_state).snapshot.count;paint_begin(s_current_screen);return count;
@@ -537,7 +607,7 @@ static int16_t collection_height(MenuLayer *menu,MenuIndex *index,void *context)
 static void collection_draw(GContext *ctx,const Layer *cell,MenuIndex *index,void *context){
   paint_begin((unsigned)(uintptr_t)context);const bool selected=menu_cell_layer_is_highlighted(cell)&&!(*s_paint_state).selection_lost;
   const GRect bounds=layer_get_bounds(cell);
-  fill(ctx,bounds,selected?foreground():background(),0);
+  fill(ctx,bounds,selected?focus_fill():background(),0);
 #ifdef PBL_ROUND
   const DbItem *item=&(*s_paint_state).snapshot.items[index->row];
   CollectionRow row;collection_layout(item,&row);
@@ -545,13 +615,25 @@ static void collection_draw(GContext *ctx,const Layer *cell,MenuIndex *index,voi
   const int top=(bounds.size.h-h)/2;
   GPoint at=layer_convert_point_to_screen(cell,GPoint(8,top));
   GRect band=xoce_ui_circle_band(APP_SCREEN_FRAME,GRect(at.x,at.y,CONTENT_W-36,h),6);
-  const GColor ink=selected?background():foreground();
+  const GColor ink=selected?focus_ink():foreground();
   band.origin.x-=at.x-8;
   if(band.size.w>184){band.origin.x+=(band.size.w-184)/2;band.size.w=184;}
   text_box(ctx,row.title,5,GRect(band.origin.x,top,band.size.w,row.title_height),ink,GTextAlignmentCenter);
-  if(selected&&row.detail_height)text_box(ctx,row.detail,4,GRect(band.origin.x,top+row.title_height+4,band.size.w,row.detail_height),ink,GTextAlignmentCenter);
+  if(selected&&row.detail_height){
+    const DbWatchPower power=watch_power(item);const int detail_y=top+row.title_height+4;
+    const bool local=(item->flags&DB_LOCAL_WATCH)&&!(item->flags&DB_UNAVAILABLE);
+    const int gauge_width=local?19:0,power_width=power?WATCH_POWER_WIDTH:0;
+    const int number_width=local?width_of(row.detail,4):0,width=gauge_width+power_width+number_width;
+    if(local&&width<=band.size.w){
+      int x=band.origin.x+(band.size.w-width)/2;
+      watch_gauge(ctx,x,detail_y+(row.detail_height-16)/2,16,ink);
+      x+=gauge_width;
+      if(power)draw_watch_power(ctx,power,x,detail_y+row.detail_height/2,ink);
+      text_box(ctx,row.detail,4,GRect(x+power_width,detail_y,number_width,row.detail_height),ink,GTextAlignmentLeft);
+    }else text_box(ctx,row.detail,4,GRect(band.origin.x,detail_y,band.size.w,row.detail_height),ink,GTextAlignmentCenter);
+  }
 #else
-  list_row(ctx,&(*s_paint_state).snapshot.items[index->row],0,bounds.size.h,selected?background():foreground());
+  list_row(ctx,&(*s_paint_state).snapshot.items[index->row],0,bounds.size.h,selected?focus_ink():foreground());
 #endif
   paint_begin(s_current_screen);
 }
@@ -561,7 +643,7 @@ static void sync_native_ui(bool animated){
 #endif
   sync_snapshot(animated);sync_secondary();sync_action_menu(animated);
   static int16_t cached_heights[2][DB_MAX_ITEMS];static unsigned counts[2];
-  static uint16_t offsets[2];static bool dark[2];
+  static uint16_t offsets[2];static bool dark[2];static uint8_t accent_color[2];
   for(unsigned i=0;i<2;++i){
     MenuLayer *menu=s_collection_menu[i];if(!menu)continue;
     if(s_current_screen!=i+1)continue;
@@ -583,10 +665,10 @@ static void sync_native_ui(bool animated){
 #ifdef PBL_ROUND
     round_menu_indicators(menu,s_canvases[i+1],i+1,foreground(),background());
 #endif
-    if(changed||dark[i]!=s_state.snapshot.dark){
-      dark[i]=s_state.snapshot.dark;
+    if(changed||dark[i]!=s_state.snapshot.dark||accent_color[i]!=s_ui_preferences.accent_color){
+      dark[i]=s_state.snapshot.dark;accent_color[i]=s_ui_preferences.accent_color;
       menu_layer_set_normal_colors(menu,background(),foreground());
-      menu_layer_set_highlight_colors(menu,foreground(),background());
+      menu_layer_set_highlight_colors(menu,focus_fill(),focus_ink());
     }
     unsigned row=s_state.selected_index-s_state.snapshot.offset;if(row>=counts[i])row=0;
     static unsigned requested[3];static bool requested_valid[3];
@@ -999,14 +1081,25 @@ static void acknowledge_feedback(void){
 }
 static void action_failed(void *context){(void)context;s_action_timeout=NULL;if(s_command.active){s_command.result=DB_FAILED;s_command.confirmation=false;s_command.ended=true;snprintf(s_command.text,sizeof(s_command.text),"%s",app_text("No response"));finish_feedback();repaint();}}
 static void ui_reply(const DashboardUiPreferences *value,uint8_t status,uint8_t flags){
-  dashboard_ui_preferences_encode(value,status,flags,s_ui_reply);++s_ui_generation;
+  s_ui_reply_size=(uint8_t)dashboard_ui_preferences_encode(value,status,flags,s_ui_reply);++s_ui_generation;
   s_ui_attempts=0;s_ui_pending=true;
+}
+static bool system_palette(const DashboardUiPreferences *value) {
+  return xoce_ui_system_theme_dark(s_system_theme,value->appearance==DASHBOARD_UI_FOLLOW,dashboard_ui_preferences_dark(value));
+}
+static void system_theme_changed(bool dark) {
+  s_system_theme.dark=dark;
+  const bool selected=system_palette(&s_ui_preferences);
+  if(s_state.snapshot.dark==selected)return;
+  s_state.snapshot.dark=selected;
+  for(unsigned i=0;i<SCREEN_COUNT;++i)if(s_windows[i])window_set_background_color(s_windows[i],background());
+  repaint();
 }
 static void apply_ui_preferences(const DashboardUiPreferences *value){
   stop_repeat();cancel_hold_preview();cancel_motion();db_press_cancel(&s_press);
   s_select_down=false;s_hold_intent=false;s_ui_preferences=*value;s_ui_error=false;
   s_text_size=xoce_ui_effective_text_size(value->text_size,s_system_text_size);
-  s_state.snapshot.dark=dashboard_ui_preferences_dark(value);
+  s_state.snapshot.dark=system_palette(value);
   for(unsigned i=0;i<SCREEN_COUNT;++i)if(s_windows[i])window_set_background_color(s_windows[i],background());
   repaint();
 }
@@ -1015,7 +1108,7 @@ static void send_queued(void){
   if(s_ui_pending&&s_ui_attempts<3&&s_has_connection){
     ++s_ui_attempts;DictionaryIterator *out;
     if(app_message_outbox_begin(&out)!=APP_MSG_OK)return;
-    dict_write_data(out,DB_KEY_UI_PREFERENCES_RESULT,s_ui_reply,sizeof(s_ui_reply));dict_write_end(out);
+    dict_write_data(out,DB_KEY_UI_PREFERENCES_RESULT,s_ui_reply,s_ui_reply_size);dict_write_end(out);
     s_sending=true;s_ui_sending=true;s_ui_pending=false;s_ui_flight=s_ui_generation;
     if(app_message_outbox_send()!=APP_MSG_OK){s_sending=false;s_ui_sending=false;s_ui_pending=true;}
     return;
@@ -1069,9 +1162,12 @@ static void inbox(DictionaryIterator *dict,void *context){
   if(ui){
     DashboardUiPreferences requested,confirmed;uint8_t status,flags;
     if(ui->type==TUPLE_BYTE_ARRAY&&dashboard_ui_preferences_decode(ui->value->data,ui->length,&requested,&status,&flags)&&requested.revision&&!status&&!flags){
+      const DashboardUiPreferences response=requested;
+      // A phone with the old format cannot change a choice it did not send.
+      if(!requested.has_accent){requested.has_accent=s_ui_preferences.has_accent;requested.accent_color=s_ui_preferences.accent_color;}
       if(dashboard_ui_preferences_save(&requested)&&dashboard_ui_preferences_load(&confirmed)){
-        apply_ui_preferences(&confirmed);ui_reply(&confirmed,DASHBOARD_UI_APPLIED,0);
-      }else{s_ui_error=true;repaint();ui_reply(&requested,DASHBOARD_UI_SAVE_FAILED,0);}
+        apply_ui_preferences(&confirmed);ui_reply(&response,DASHBOARD_UI_APPLIED,0);
+      }else{s_ui_error=true;repaint();ui_reply(&response,DASHBOARD_UI_SAVE_FAILED,0);}
       send_queued();
     }
   }
@@ -1100,7 +1196,7 @@ static void inbox(DictionaryIterator *dict,void *context){
   if(data&&data->type==TUPLE_BYTE_ARRAY){
     DbSnapshot *incoming=malloc(sizeof(*incoming));if(!incoming){view_failed(NULL);return;}
     if(db_decode((const uint8_t *)data->value,data->length,incoming)){
-      if(s_ui_preferences.revision)incoming->dark=dashboard_ui_preferences_dark(&s_ui_preferences);
+      if(s_ui_preferences.revision||s_system_theme.supported)incoming->dark=system_palette(&s_ui_preferences);
       else s_ui_preferences.appearance=s_ui_preferences.last_explicit=incoming->dark?DASHBOARD_UI_DARK:DASHBOARD_UI_LIGHT;
       bool was_loading=s_state.loading,theme_changed=s_state.snapshot.dark!=incoming->dark,redraw=s_state.loading||!s_state.ready||!visually_equal(&s_state.snapshot,incoming);uint32_t selected=s_state.selected_token;uint16_t selected_index=s_state.selected_index;
       if(db_state_apply(&s_state,incoming)){
@@ -1109,7 +1205,7 @@ static void inbox(DictionaryIterator *dict,void *context){
 #ifndef DASHBOARD_FIXTURE
         // Save only the accepted preference, never snapshot content or bindings.
         // Unchanged frames do not write flash; a failed write can retry later.
-        if(s_saved_dark!=s_state.snapshot.dark&&persist_write_bool(THEME_DARK_KEY,s_state.snapshot.dark)>=0)s_saved_dark=s_state.snapshot.dark;
+        if(s_ui_preferences.appearance!=DASHBOARD_UI_FOLLOW&&s_saved_dark!=s_state.snapshot.dark&&persist_write_bool(THEME_DARK_KEY,s_state.snapshot.dark)>=0)s_saved_dark=s_state.snapshot.dark;
 #endif
         if(s_view_timeout){app_timer_cancel(s_view_timeout);s_view_timeout=NULL;}
         if(s_state.snapshot.mode==DB_MEDIA&&s_state.focus>2)s_state.focus=1;
@@ -1279,8 +1375,19 @@ static void connection_changed(bool connected){
   else {ui_reply(&s_ui_preferences,DASHBOARD_UI_APPLIED,DASHBOARD_UI_HELLO);request_view(s_state.desired_mode,s_state.snapshot.offset,s_state.selected_index,s_state.selected_token,true);}
   update_ticks();repaint();
 }
-static void focus_changed(bool focused){s_focused=focused;if(!focused){stop_repeat();cancel_hold_preview();cancel_motion();s_select_down=false;s_hold_intent=false;db_press_cancel(&s_press);}else{db_state_redact(&s_state,utc_now(),!s_has_connection);repaint();}update_ticks();}
-static void battery_changed(BatteryChargeState value){(void)value;for(unsigned i=0;i<s_state.snapshot.count;i++)if(s_state.snapshot.items[i].flags&DB_LOCAL_WATCH){repaint();break;}}
+static bool read_watch_battery(BatteryChargeState sample){
+  return db_watch_battery_update(&s_watch_battery,sample.charge_percent,sample.is_charging,sample.is_plugged);
+}
+static void focus_changed(bool focused){s_focused=focused;if(!focused){stop_repeat();cancel_hold_preview();cancel_motion();s_select_down=false;s_hold_intent=false;db_press_cancel(&s_press);}else{read_watch_battery(battery_state_service_peek());db_state_redact(&s_state,utc_now(),!s_has_connection);repaint();}update_ticks();}
+static void battery_changed(BatteryChargeState value){
+  if(!read_watch_battery(value)||!s_focused||s_guide||!s_state.ready||s_state.loading||
+      (s_current_screen!=DB_OVERVIEW&&s_current_screen!=DB_PINNED))return;
+  for(unsigned i=0;i<s_state.snapshot.count;i++){
+    const DbItem *item=&s_state.snapshot.items[i];
+    if((item->flags&DB_LOCAL_WATCH)&&db_item_current(item,utc_now())&&
+        (!APP_CENTER_FOCUSED||s_current_screen!=DB_PINNED||(!s_state.selection_lost&&s_state.selected_token==item->token))){repaint();break;}
+  }
+}
 static void paint_begin(unsigned screen){
   const bool outgoing=screen!=s_current_screen&&screen==s_outgoing_screen;
   if(outgoing)db_state_redact(s_outgoing_state,utc_now(),!s_has_connection);
@@ -1333,8 +1440,9 @@ static void sync_native_windows(void){
 }
 static void init(void){
   time_t seconds;uint16_t milliseconds;time_ms(&seconds,&milliseconds);uint32_t session=((uint32_t)seconds^((uint32_t)milliseconds<<16)^0x44534831u)&INT32_MAX;if(!session)session=1;
-  db_state_init(&s_state,session);
+  db_state_init(&s_state,session);read_watch_battery(battery_state_service_peek());
   s_system_text_size=preferred_content_size();
+  s_system_theme=xoce_ui_system_theme_read();
   s_ui_error=!dashboard_ui_preferences_load(&s_ui_preferences);
   s_text_size=xoce_ui_effective_text_size(s_ui_preferences.text_size,s_system_text_size);
   const WatchInfoVersion firmware=watch_info_get_firmware_version();
@@ -1342,7 +1450,7 @@ static void init(void){
   UI_DIAG("type os=%u effective=%u firmware=%u.%u",(unsigned)preferred_content_size(),s_text_size,firmware.major,firmware.minor);
 #ifndef DASHBOARD_FIXTURE
   s_guide=!persist_read_bool(GUIDE_SEEN_KEY);
-  s_saved_dark=dashboard_ui_preferences_dark(&s_ui_preferences);s_state.snapshot.dark=s_saved_dark;
+  s_saved_dark=dashboard_ui_preferences_dark(&s_ui_preferences);s_state.snapshot.dark=system_palette(&s_ui_preferences);
 #endif
   s_has_connection=connection_service_peek_pebble_app_connection();s_state.connected=s_has_connection;
   s_outgoing_state=calloc(1,sizeof(*s_outgoing_state));s_presented_state=calloc(1,sizeof(*s_presented_state));
@@ -1419,7 +1527,9 @@ static void init(void){
   if(app_message_open(9216,256)!=APP_MSG_OK){s_state.ready=true;s_state.snapshot.status=DB_ERROR;}
   connection_service_subscribe((ConnectionHandlers){.pebble_app_connection_handler=connection_changed});app_focus_service_subscribe(focus_changed);battery_state_service_subscribe(battery_changed);
   ui_reply(&s_ui_preferences,DASHBOARD_UI_APPLIED,DASHBOARD_UI_HELLO);
-  window_stack_push(s_window,false);update_ticks();request_view(DB_OVERVIEW,0,0,0,true);
+  window_stack_push(s_window,false);
+  xoce_ui_system_theme_subscribe(s_system_theme,system_theme_changed);
+  update_ticks();request_view(DB_OVERVIEW,0,0,0,true);
 #ifdef DASHBOARD_FIXTURE
 #include "../../tests/native/fixture.h"
   DbSnapshot *fixture=malloc(sizeof(*fixture));
@@ -1439,6 +1549,7 @@ static void init(void){
 #endif
 }
 static void deinit(void){
+  xoce_ui_system_theme_unsubscribe(s_system_theme);
   cancel_motion();
   stop_repeat();cancel_hold_preview();if(s_view_timeout)app_timer_cancel(s_view_timeout);if(s_action_timeout)app_timer_cancel(s_action_timeout);db_deadline_clear(&s_expiry);tick_timer_service_unsubscribe();battery_state_service_unsubscribe();connection_service_unsubscribe();app_focus_service_unsubscribe();app_message_deregister_callbacks();
   for(unsigned i=0;i<2;++i)if(s_collection_menu[i])menu_layer_destroy(s_collection_menu[i]);

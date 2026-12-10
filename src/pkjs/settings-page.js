@@ -35,9 +35,9 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
     $('discard').disabled = pending() || !loaded || !dirty() && editing === null;
     $('discard').textContent = legacy ? t('Cancel') : uncertain ? t('Reload saved') : t('Discard');
     $('save').textContent = t(pending()?'Saving…':'Save');
-    $('appearance-follow').disabled=true;
-    $('appearance-follow').hidden=!uiSettings||uiSettings.appearance!=='follow';
-    if(uiSettings)$('appearance-follow').textContent=t('Follow Pebble')+' — '+t(uiSettings.lastExplicit==='dark'?'Dark':'Light');
+    $('appearance-follow').disabled=false;
+    $('appearance-follow').hidden=false;
+    $('appearance-follow').textContent=t('Follow Pebble');
     $('retry').hidden = phase !== 'load-error';
     $('display-retry').hidden=legacy||!uiDelivery||uiDelivery.applied||dirty();
     $('display-retry').disabled=pending();
@@ -55,7 +55,19 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
     say(uncertain?t('Save not confirmed. Reload saved settings or save again.'):dirty()?t('Unsaved changes.'):savedHere?t('✓ Saved'):t('No changes to save.'),uncertain);
   }
   function normalizeDisplay(value){
-    return value&&value.version===2&&Object.keys(value).length===4&&['follow','small','medium','large'].indexOf(value.textSize)>=0&&['follow','light','dark'].indexOf(value.appearance)>=0&&['light','dark'].indexOf(value.lastExplicit)>=0&&(value.appearance==='follow'||value.appearance===value.lastExplicit)?{version:2,textSize:value.textSize,appearance:value.appearance,lastExplicit:value.lastExplicit}:null;
+    if(!value||value.version!==2||['follow','small','medium','large'].indexOf(value.textSize)<0||
+       ['follow','light','dark'].indexOf(value.appearance)<0||['light','dark'].indexOf(value.lastExplicit)<0||
+       (value.appearance!=='follow'&&value.appearance!==value.lastExplicit))return null;
+    var hasAccent=Object.prototype.hasOwnProperty.call(value,'accentColor');
+    if(Object.keys(value).sort().join(',')!==(hasAccent?'accentColor,':'')+'appearance,lastExplicit,textSize,version'||
+       hasAccent&&(!Number.isInteger(value.accentColor)||value.accentColor<0||value.accentColor>10))return null;
+    var result={version:2,textSize:value.textSize,appearance:value.appearance,lastExplicit:value.lastExplicit};
+    if(hasAccent)result.accentColor=value.accentColor;
+    return result;
+  }
+  function accentSwatch(){
+    var colors=['transparent','#ff5555','#ffaa00','#ffff00','#00ff00','#00ffff','#00aaff','#aaaaff','#aa55ff','#ff55ff','#ff55aa'];
+    $('accent-swatch').style.backgroundColor=colors[Number($('accent-color').value)]||colors[0];
   }
   function stopDisplayPoll(){uiPollGeneration++;if(uiPoll!==null)clearTimeout(uiPoll);uiPoll=null;}
   function displayStatus(){
@@ -63,7 +75,7 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
     var changed=uiUncommitted||JSON.stringify(uiSettings)!==uiConfirmed;
     var message=t(uiRepairing?'Saved settings were unreadable. Review these defaults before explicitly saving.':changed?'Unsaved changes.':uiDelivery&&uiDelivery.applied?'Applied on watch':uiDelivery&&uiDelivery.error?'Saved on phone · Watch could not confirm saving':'Saved on phone · Pending on watch');
     if($('display-status').textContent!==message)$('display-status').textContent=message;
-    if(!legacy&&loaded&&phase==='ready'&&!dirty())uiPoll=setTimeout(function(){uiPoll=null;pollDisplay(false);},uiDelivery&&uiDelivery.applied?5000:2000);
+    if(!legacy&&loaded&&phase==='ready'&&!dirty()&&!(uiDelivery&&uiDelivery.applied))uiPoll=setTimeout(function(){uiPoll=null;pollDisplay(false);},2000);
   }
   function pollDisplay(force){
     if(!loaded||phase!=='ready'||dirty())return;
@@ -89,9 +101,10 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
   function apply(value, needsRepair, display) {
     cancelAppSearch();
     draft = model.normalize(value); confirmed = JSON.stringify(draft); loaded = true; phase = 'ready'; uncertain = false; repairing = !!needsRepair; savedHere = false; editing = null;
-    uiSettings=normalizeDisplay(display&&display.settings)||{version:2,textSize:'follow',appearance:draft.dark?'dark':'light',lastExplicit:draft.dark?'dark':'light'};
+    uiSettings=normalizeDisplay(display&&display.settings)||{version:2,textSize:'follow',appearance:'follow',lastExplicit:draft.dark?'dark':'light'};
     uiConfirmed=JSON.stringify(uiSettings);uiDelivery=display&&display.delivery||null;uiRepairing=!!(display&&display.needsRepair);uiUncommitted=!!(display&&display.saved===false);
-    $('text-size').value=uiSettings.textSize;$('dark').value=uiSettings.appearance; $('notifications').checked = draft.showNotifications; $('preview').checked = draft.notificationPreview;
+    $('text-size').value=uiSettings.textSize;$('dark').value=uiSettings.appearance;
+    $('accent-color').value=String(uiSettings.accentColor||0);accentSwatch(); $('notifications').checked = draft.showNotifications; $('preview').checked = draft.notificationPreview;
     renderPins(); renderActivities(); controls();displayStatus();
     say(repairing||uiRepairing ? t('Saved settings were unreadable. Review these defaults before explicitly saving.') : t(uiUncommitted?'Unsaved changes.':'No changes to save.'), repairing||uiRepairing);
   }
@@ -208,7 +221,19 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
     if (disabled) button.setAttribute('data-boundary', 'true');
     button.onclick = action; return button;
   }
-  function moved() { renderPins(); renderActivities(); controls(); say(t('Unsaved changes.')); }
+  function moved(listId,index,action,restoreFocus) {
+    var pins=listId==='pins';
+    if(pins)renderPins();else renderActivities();
+    controls();draftStatus();displayStatus();
+    if(!restoreFocus)return;
+    var list=$(listId),row=list.children[Math.min(index,list.children.length-1)];
+    var buttons=row&&row.lastElementChild.children;
+    // At a boundary keep focus on the same item, using the remaining arrow.
+    // After removal focus Edit (or Add), never the next destructive button.
+    var target=buttons&&(buttons[action].disabled?buttons[pins?(action===1?2:1):1-action]:buttons[action]);
+    if(target&&!target.disabled)target.focus();
+    else if(pins&&!row&&!$('add-pin').disabled)$('add-pin').focus();
+  }
   function renderPins() {
     var list = $('pins'); list.textContent = '';
     if (!draft) return;
@@ -218,9 +243,9 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
       row.appendChild(node('p', summary(pin), 'hint'));
       var buttons = node('div', undefined, 'row-buttons');
       buttons.appendChild(smallButton(t('Edit'), function() { openEditor(index); }, t('Edit ') + pin.label));
-      buttons.appendChild(smallButton('↑', function() { if (index > 0) { var item = draft.pins.splice(index, 1)[0]; draft.pins.splice(index - 1, 0, item); moved(); } }, t('Move ') + pin.label + t(' up'), index === 0));
-      buttons.appendChild(smallButton('↓', function() { if (index + 1 < draft.pins.length) { var item = draft.pins.splice(index, 1)[0]; draft.pins.splice(index + 1, 0, item); moved(); } }, t('Move ') + pin.label + t(' down'), index + 1 === draft.pins.length));
-      buttons.appendChild(smallButton(t('Remove'), function() { draft.pins.splice(index, 1); moved(); }, t('Remove ') + pin.label));
+      buttons.appendChild(smallButton('↑', function() { if (index > 0) { var item = draft.pins.splice(index, 1)[0]; draft.pins.splice(index - 1, 0, item); moved('pins',index-1,1,document.activeElement===this); } }, t('Move ') + pin.label + t(' up'), index === 0));
+      buttons.appendChild(smallButton('↓', function() { if (index + 1 < draft.pins.length) { var item = draft.pins.splice(index, 1)[0]; draft.pins.splice(index + 1, 0, item); moved('pins',index+1,2,document.activeElement===this); } }, t('Move ') + pin.label + t(' down'), index + 1 === draft.pins.length));
+      buttons.appendChild(smallButton(t('Remove'), function() { draft.pins.splice(index, 1); moved('pins',index,0,document.activeElement===this); }, t('Remove ') + pin.label));
       row.appendChild(buttons); list.appendChild(row);
     });
     $('pins-empty').hidden = !!draft.pins.length;
@@ -256,9 +281,9 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
       };
       label.appendChild(check); label.appendChild(node('span', activity.name)); row.appendChild(label);
       var buttons = node('div', undefined, 'row-buttons');
-      function move(delta) { var keys = activities.map(function(item) { return item.key; }), next = index + delta; if (next < 0 || next >= keys.length) return; keys.splice(index, 1); keys.splice(next, 0, activity.key); draft.activityOrder = keys; moved(); }
-      buttons.appendChild(smallButton('↑', function() { move(-1); }, t('Raise priority of ') + activity.name, index === 0));
-      buttons.appendChild(smallButton('↓', function() { move(1); }, t('Lower priority of ') + activity.name, index + 1 === activities.length));
+      function move(delta,button) { var keys = activities.map(function(item) { return item.key; }), next = index + delta; if (next < 0 || next >= keys.length) return; keys.splice(index, 1); keys.splice(next, 0, activity.key); draft.activityOrder = keys; moved('activities',next,delta<0?0:1,document.activeElement===button); }
+      buttons.appendChild(smallButton('↑', function() { move(-1,this); }, t('Raise priority of ') + activity.name, index === 0));
+      buttons.appendChild(smallButton('↓', function() { move(1,this); }, t('Lower priority of ') + activity.name, index + 1 === activities.length));
       row.appendChild(buttons); target.appendChild(row);
     });
   }
@@ -507,6 +532,10 @@ function behavior(initial, makeModel, makeApps, makeLanguage) {
   $('editor-cancel').onclick = function() { cancelAppSearch(); editing = null; inspectVersion++; controls();draftStatus(); };
   $('add-pin').onclick = function() { openEditor(draft.pins.length); };
   ['dark','text-size','notifications','preview'].forEach(function(id) { $(id).onchange = changed; });
+  $('accent-color').onchange=function(){
+    if(!loaded||pending())return;
+    uiSettings.accentColor=Number($('accent-color').value);accentSwatch();changed();
+  };
   $('has-reading').onchange = renderEditorState;
   $('pin-label').oninput = function() { if (editing) editing.nameChanged = true; };
   $('icon').onchange = function() { if (editing) editing.iconChanged = true; };
@@ -617,9 +646,10 @@ function render(initial) {
     '.inline{display:flex;align-items:center;gap:12px;min-height:44px}.inline input{margin:0}.inline span{min-width:0;overflow-wrap:anywhere}.item-title{display:flex;align-items:start;justify-content:space-between;gap:16px}.item-title strong{overflow-wrap:anywhere}.position{color:var(--muted);font-size:14px}.items{list-style:none;margin:0;padding:0}.item{padding:16px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0;padding-top:0}.row-buttons{display:flex;gap:8px;flex-wrap:wrap}.row-buttons button{flex:1;min-width:4.5em;padding-left:6px;padding-right:6px}.row-buttons button:nth-child(2),.row-buttons button:nth-child(3){flex:0 0 2.75em;min-width:2.75em}.activity-item .row-buttons button{flex:0 0 2.75em;min-width:2.75em}.item .hint{margin-bottom:12px}#editor{scroll-margin-top:16px}#editor .card{margin:12px 0}fieldset{border:0;padding:0;margin:0}legend{font-size:16px;font-weight:650;padding:0}',
     '#editor-save{min-height:48px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}.editor-actions{display:flex;gap:8px;margin-top:20px}.editor-actions button{flex:1}@media(max-width:340px){.row-buttons{gap:6px}.row-buttons button{padding-left:8px;padding-right:8px}}',
     '.pin-section{border-top:1px solid var(--line);margin-top:24px;padding-top:20px}.pin-section legend{padding-top:18px;font-size:18px}.pin-section>label:first-of-type{margin-top:8px}.quick-setup{display:flex;gap:8px;flex-wrap:wrap}.quick-setup button{flex:1;min-width:110px}.search-row{display:flex;gap:8px;align-items:end}.search-row label{flex:1;min-width:0}.search-row button{flex:0 0 auto;margin-bottom:8px}.pin-section details{margin-top:12px}#app-selection{margin-bottom:8px}#app-results button{display:block;width:100%;margin:8px 0;text-align:left;overflow-wrap:anywhere}#app-results strong,#app-results span{display:block}@media(max-width:340px){.search-row{display:block}.search-row button{width:100%}}',
+    '#accent-swatch{display:inline-block;width:1em;height:1em;margin-inline-start:.5em;vertical-align:-.1em;border:1px solid var(--line);border-radius:50%}',
     '</style></head><body><main><header><h1>Dashboard</h1><p>Choose Dashboard’s pinned items and activity priority.</p></header>',
     '<details class="card" aria-labelledby="activity-help-heading"><summary id="activity-help-heading">What is an activity?</summary><p class="hint">Activities are live updates shown by compatible XOCE apps and watchfaces, such as a countdown, music or a new notification.</p><p class="hint">Start a countdown in Timer, then return to Dynamic or Halftone to see the time remaining. Timer still runs the countdown and alarm.</p><p class="hint">Dashboard shows one activity in its overview. Hold Up to browse all activities. Open Timer to change its countdown; Dashboard has no Timer pause or resume controls.</p><p class="hint">Sharing activities between apps needs plugin support and a connected phone. Timer works on its own without sharing.</p></details>',
-    '<section class="card"><h2>On the watch</h2><label>Text size<select id="text-size" aria-describedby="display-status" data-edit><option value="follow">Follow Pebble</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label><label>Watch appearance<select id="dark" aria-describedby="appearance-help display-status" data-edit><option id="appearance-follow" value="follow" disabled>Follow Pebble</option><option value="light">Light</option><option value="dark">Dark</option></select></label><p id="appearance-help" class="hint">Follow Pebble appearance is unavailable on this build. It uses your last Light or Dark choice.</p><p id="display-status" class="hint" role="status" aria-live="polite"></p><button id="display-retry" type="button" hidden>Retry watch delivery</button><label class="inline"><input id="notifications" type="checkbox" data-edit><span>Show latest notification</span></label><label class="inline"><input id="preview" type="checkbox" data-edit><span>Show notification message text</span></label><p class="hint">Message text stays private and is cleared when its source withdraws it. The notification row always opens native Notifications, even without a preview.</p></section>',
+    '<section class="card"><h2>On the watch</h2><label>Text size<select id="text-size" aria-describedby="display-status" data-edit><option value="follow">Follow Pebble</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label><label>Watch appearance<select id="dark" aria-describedby="appearance-help display-status" data-edit><option id="appearance-follow" value="follow" disabled>Follow Pebble</option><option value="light">Light</option><option value="dark">Dark</option></select></label><p id="appearance-help" class="hint">Matches the watch theme on supported firmware. Older firmware uses your last Light or Dark choice.</p><label>Accent Color <span id="accent-swatch" aria-hidden="true"></span><select id="accent-color" aria-describedby="accent-help display-status" data-edit><option value="0">Default</option><option value="1">Red</option><option value="2">Orange</option><option value="3">Yellow</option><option value="4">Green</option><option value="5">Cyan</option><option value="6">Light Blue</option><option value="7">Periwinkle</option><option value="8">Purple</option><option value="9">Magenta</option><option value="10">Pink</option></select></label><p id="accent-help" class="hint">Highlights the selected row in Dashboard only.</p><p id="display-status" class="hint" role="status" aria-live="polite"></p><button id="display-retry" type="button" hidden>Retry watch delivery</button><label class="inline"><input id="notifications" type="checkbox" data-edit><span>Show latest notification</span></label><label class="inline"><input id="preview" type="checkbox" data-edit><span>Show notification message text</span></label><p class="hint">Message text stays private and is cleared when its source withdraws it. The notification row always opens native Notifications, even without a preview.</p></section>',
     '<section class="card"><h2>Pinned items</h2><p class="hint">The first two appear on Snapshot. Hold Down there to browse all pins. A pin can show a reading, perform a tap action, or do both.</p><ol id="pins" class="items"></ol><p id="pins-empty" class="hint" hidden>No pinned items yet.</p><button id="add-pin" type="button" data-edit>Add pinned item</button></section>',
     '<section id="editor" class="card" hidden><h2 id="editor-heading">Pinned item</h2><form id="editor-form"><div id="pin-quick-setup"><p class="hint">Start with what you need. You can combine a reading, a tap action and an app in the same pin.</p><div class="quick-setup"><button id="pin-reading" type="button" data-edit>Show a reading</button><button id="pin-action" type="button" data-edit>Add an action</button><button id="pin-app" type="button" data-edit>Open an app</button></div></div><label>Name on the watch<input id="pin-label" type="text" maxlength="32" autocomplete="off" data-edit></label><details><summary>Change icon</summary><label>Icon<select id="icon" data-edit></select></label></details>',
     '<fieldset class="pin-section"><legend>Show a reading</legend><label class="inline"><input id="has-reading" type="checkbox" data-edit><span>Show a value on this pin</span></label><div id="reading-fields"><label>From<select id="source" data-edit></select></label><label>Value<select id="property" data-edit></select></label><label>Which item<select id="instance" data-edit></select></label><button id="inspect-source" type="button" data-edit>Refresh items</button><p id="inspect-status" class="hint" role="status"></p></div></fieldset>',

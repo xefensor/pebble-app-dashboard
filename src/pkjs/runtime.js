@@ -136,14 +136,21 @@ module.exports = function createRuntime(options) {
     heartbeat=later(function(){heartbeat=null;syncSettings();publish(false);armHeartbeat();},30000);
   }
   function startSources(){if(stopped||settingsError)return;started=true;sources.start(prefs);}
+  function applySettings(saved){
+    var wasError=settingsError, previous=prefs;
+    settingsError=false;prefs=saved;
+    if(!wasError&&JSON.stringify(saved)===JSON.stringify(previous))return;
+    lastFrameSignature='';
+    // Appearance has its own native delivery path and is not a discovery
+    // input. Keep live subscriptions and exact command bindings intact.
+    var oldSources=copy(previous),newSources=copy(saved);
+    delete oldSources.dark;delete newSources.dark;
+    if((started||session)&&(wasError||JSON.stringify(oldSources)!==JSON.stringify(newSources)))startSources();
+  }
   function syncSettings(){
     var saved=settingsModel.load(options.storage);
     if(!saved){settingsError=true;if(started){sources.stop();started=false;}return;}
-    var wasError=settingsError;
-    settingsError=false;
-    if(wasError||JSON.stringify(saved)!==JSON.stringify(prefs)){
-      prefs=saved;lastFrameSignature='';if(started||session)startSources();
-    }
+    applySettings(saved);
   }
   function receive(payload){
     if(stopped)return;
@@ -171,7 +178,9 @@ module.exports = function createRuntime(options) {
     if(!positive(session)||incoming!==session)return;
     if(kind===O.CANCEL){
       commands.stop();session=0;view=null;queue.clear();sources.stop();started=false;
-      if(heartbeat!==null)cancel(heartbeat);heartbeat=null;return;
+      if(heartbeat!==null)cancel(heartbeat);
+      if(publishTimer!==null)cancel(publishTimer);
+      heartbeat=publishTimer=null;return;
     }
     if(!positive(request))return;
     if(kind===O.FOCUS){
@@ -207,10 +216,10 @@ module.exports = function createRuntime(options) {
     configure:function(value,display){
       var normalized=settingsModel.normalize(value),selected=display===undefined?null:preferences.normalize(display);
       if(display!==undefined&&(!selected||normalized.dark!==(selected.lastExplicit==='dark')))throw Error('Invalid display preferences.');
-      prefs=settingsModel.save(options.storage,normalized);settingsError=false;
+      applySettings(settingsModel.save(options.storage,normalized));
       if(selected){if(!uiResponse({type:'saveUiPreferences',settings:selected}).ok)throw Error('Display preferences were not saved.');}
       else uiPreferences.legacyChanged({version:1,theme:prefs.dark?'dark':'light'});
-      if(started||session)startSources();lastFrameSignature='';schedulePublish();return copy(prefs);
+      schedulePublish();return copy(prefs);
     },
     configuration:function(){
       syncSettings();schedulePublish();

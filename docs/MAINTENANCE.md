@@ -44,11 +44,18 @@ retain their formats. The display adapter changes only `dark` in the original
 settings record, preserving every source, action, app binding and notification
 choice. The existing page Save submits those settings plus separately validated
 display choices. Uncertain partial saves retain the draft and require readback;
-there is no implicit rollback.
+there is no implicit rollback. Identical and appearance-only setting saves leave live source
+subscriptions and command bindings untouched; source-related edits still
+replace their subscriptions.
 
-Request/result keys 4013/4014 carry a fixed 20-byte little-endian frame: version,
+Request/result keys 4013/4014 accept a version 1 20-byte little-endian frame: version,
 field count, status and hello flag occupy the first four bytes; revision, text
 choice, appearance choice and last explicit appearance occupy four bytes each.
+Version 2 has four fields and 24 bytes, appending an app-local Accent Color ID
+(0 Default; 1–10 the named Pebble palette). An absent old field preserves any
+saved accent; explicit zero resets it. Replies use the request format while a
+watch hello advertises the stored format. Old stored frames still load without
+mutation, and the earlier appearance mirror remains current.
 A positive revision and exact persistent readback precede native application and
 its receipt. The saved local override takes precedence over later DSH1 snapshot
 colours. No source content or capability is stored in this preference blob.

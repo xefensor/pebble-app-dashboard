@@ -26,19 +26,27 @@ selection is immediate while the OS owns the highlight and scrolling motion.
 
 Snapshot keeps its activity, notification and two pins inside the viewport
 below the header. All four panels start with one native-font line. Complete
-values and units reserve their width before labels are fitted. Remaining height
+values and units reserve their width before labels are fitted. An active or
+paused clock uses larger native Pebble digits if the complete reading fits
+beside its label; long readings fall back to the regular body role. Both layout
+and paint use one instant for the clock, so a change in digit count cannot
+invalidate the reserved width mid-frame. Remaining height
 goes to activity supporting text, then the notification preview; optional text
 ellipsizes. An atomic value that cannot fit uses the localized Too long state.
+The local Watch battery pin keeps its complete percentage, fills its battery
+gauge to match, and adds a small bolt when charging or a plug when connected without actively charging.
+The cue appears beside the reading in Snapshot and Pinned; it does not depend
+on the selected accent or a phone connection.
 Selection and live updates never scroll the overview. Its ScrollLayer is only a
 fixed-size container. The button guide wraps all six complete descriptions and scrolls when
 needed. Non-media command detail and Cancel-first confirmation use measured
 MenuLayers, including scrollable context and complete command labels. Media
 retains its artwork and three icon controls.
 
-The bundled `pebble-xoce-ui` 0.1.3 package supplies the exact PebbleOS Header,
+The bundled `pebble-xoce-ui` package supplies the exact PebbleOS Header,
 MenuCellTitle, MenuCellSubtitle and Footer font profiles for Emery's three OS
 sizes. The app resolves the launch-time size once and uses it for both measure
-and paint. No custom font resources are bundled. Dominant timer numbers use
+and paint. No custom font resources are bundled. Highlighted Snapshot timer numbers use
 unscaled native LECO fonts; source units use the selected text role.
 
 The header reserves the measured full local clock before fitting its left label.
@@ -64,7 +72,11 @@ Cancel; receipt of the phone response alone is not watch-window readiness.
 Rapid-input checks remain separate and require no wrong-target dispatch.
 
 The phone settings page includes Text Size (Follow Pebble / Small / Medium /
-Large) and Appearance (Follow Pebble / Light / Dark) to the existing Save flow.
+Large), Appearance (Follow Pebble / Light / Dark) and Accent Color in the
+existing Save flow. Default preserves the original selected-row styling.
+Other colors tint the selected row in Snapshot, Activities and Pinned, with
+contrast-aware text. Confirmation, status and other apps’ colors are not
+changed.
 Pins, source bindings and the DSH1 protocol retain their current schema. The
 display status distinguishes saved phone choices from watch-confirmed application.
 Uncommitted defaults remain Unsaved until the phone verifies persistence.

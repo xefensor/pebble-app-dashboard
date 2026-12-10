@@ -1,16 +1,54 @@
 {
   "package": "pebble-activities",
-  "version": "0.4.5",
+  "version": "0.4.6-dev.4",
   "repository": "https://github.com/xefensor/pebble-lib-activities",
-  "artifact": "pebble-activities-0.4.5.tgz",
-  "archive": "pebble-activities-0.4.5.tgz",
-  "sha256": "ac1381659a573e52c60176bef0be96635eb6d4ecb9882bbb1d1d7a3f1732844e",
-  "integrity": "sha512-IdSy92zM1+6mXqsyWdwcUO07LawIOKuwwuvC+Co/7u8XgHQ1N4Jal9STDZKLLw8VBIog9LBctyLCl+8FDR0E3A==",
+  "artifact": "pebble-activities-0.4.6-dev.4.tgz",
+  "archive": "pebble-activities-0.4.6-dev.4.tgz",
+  "sha256": "f7bc58a05fa34f46b011e6630472db723644ff9182b47a8aecd4c143b6923dd2",
+  "integrity": "sha512-XQFyjcAJd8e84U4/HGUoBW0bOcDjqyL4fHo9X+H2GIE8m59dfHGwbE8xfc3pOFLPNenBc3DF7oe9EsogYsn4Ww==",
   "sdk": "4.44",
   "platforms": [
     "emery",
     "gabbro"
   ],
-  "source_commit": "b7900bc4c9a2df044ceec314af899821792ef7d6",
-  "status": "Local SDK 4.44 candidate; source tests and all-target library build passed; not published"
+  "source_commit": "9d9a82eab492d1a89eda296577acf45d49dcaacd",
+  "status": "Local SDK 4.44 review candidate; not published",
+  "source_candidate": {
+    "inputs": {
+      "LICENSE": "d98d3677d07448a915a4ec03e84d888c3e7ead3eaa8b371288705be3d497d40f",
+      "consumer.js": "a6917b7a77886d53862e087d8ee6097f0bec01ac0573da7200fcf645eaa05179",
+      "host.js": "f43a60fb6a9225e4676d6c8516341098c28c6623a6206bb367b4445f0178b9d2",
+      "include/pebble-activities.h": "e5623ab49385a1fbf3039f1c176b88d13397b945c59b66e30245264509f7e0a3",
+      "include/pebble-activity-view.h": "fdd9e235d0992c6dea04b462253890fc46c078ebfc4f9e59c949f7e2898c2072",
+      "package-lock.json": "f56cb636e9b8c13221aa7882bd7e04f3487953051f6292b2755f627b5453a252",
+      "package.json": "0ccb987e4ee506ef9fab913674f455f571aab0c336c6ebc83bec71e8a9c98c2e",
+      "publisher.js": "08af06e5f542323975e168db75fc4dfe41744563e5aa8b0e1f51caeabd2b5143",
+      "scripts/build.py": "212376c3d6193847d9e45fa6d8715c8b384bb1a465bf1e21fdc896993a4ba4b2",
+      "scripts/bundle-js.py": "2f8236d72cd66d3ac615b69312a8f2f0d05b701010faa3c0557134ad60fe90d0",
+      "scripts/package-release.py": "04e379e258445ab5dc543f1dfcad0170d34a71e9af7ab964f9f8603a9883cc1b",
+      "scripts/repo_workflow.py": "ebcb19fba53849df2d46a3b543168d8047ed1b11b763f195aa38aaa5747d8219",
+      "src/c/activity-view.c": "81ac9570c0a9b170c5f667f57247444f389eb2a7050a4d5ef4cfcecc1a5e4562",
+      "src/c/pebble-activities.c": "4ef0947112da9c3ec59014dffb0c25ba3a73c9faa7f240360a1d995915a8ba29",
+      "src/js/activity.js": "2b1a9962048e39db7128b84f792903da715bbf7a7ca047f654eac0b09d235fa7",
+      "src/js/adapters/legacy/complication-data.js": "5615feb4fc8739754f1cb507fdfb12bf6ba2e57bdb81e87106e66ae343f10b8e",
+      "src/js/adapters/legacy/context.js": "ed426deb27c2a60220d6fc0aee616575b7bee24090ac9732b416485b13127b16",
+      "src/js/consumer.js": "5c86b478a9464d03376548a31087b63a49f6d8e50c1c047e9b7e93b1c884131a",
+      "src/js/host.js": "63b0a5d7b3d78995da8d634d194da4091ee17251d8adde0c5c7500b5f8a9847a",
+      "src/js/index.js": "7d5f22ee4c75e1bfa7ed9652c23cf968e63e092d9b7b39f411e6bf88f1601c8d",
+      "src/js/publisher.js": "31c4a3551448952c96249d18f4117f78af038e91607ceff7434e207390b77179",
+      "src/js/selection.js": "b40f3a90069ec4ae4bddda3d8562d2981f2f3d27e55d038cb26b4a14f04914a8",
+      "src/js/summary-view.js": "a57b40f50c96059fdc411182b6af960f650b5919d114ff8ac7d5812b9d26f9dc",
+      "src/js/summary.js": "0fea62c54a62b724645cfc2a53d35912ae4f77ab2f5068de1168404b2054c893",
+      "src/js/view.js": "75e2c4cb871b037d46f575fd0db7ec4b5dcd482c18deb8ead384478d5a88b679",
+      "src/js/wire.js": "48f60f8499442ddf1a9791541283f85a104b9425457885432d94761befaca5c6",
+      "summary-view.js": "519e3f88b0090beba3ab2ebe544215499b1d3fe6a5807d0a6567a2819f50695e",
+      "summary.js": "44e1e744ff79d06103d685fdc575635e687ba0e61586d95155293d60272cfba2",
+      "view.js": "c63939436efe9a6cbdff4d9f174084e3334e2feec7355d0fb36e1e7a488f85df",
+      "wire.js": "ec14bf76598b7bf29bed7acd5199363a80373c0c48af8d5e0891210ef573ae02",
+      "wscript": "50e0f1fb6e4076f9119e50743913148d423ad916c37d8dc64e3bf44b1885fdb9"
+    },
+    "artifacts": {
+      "dist.zip": "1e84ef3d8f84d83f1c5a6dc06804da898a5a1573f3e1a9928d0fb25499ab0151"
+    }
+  }
 }
