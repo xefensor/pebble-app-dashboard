@@ -1,0 +1,1 @@
+This is a GitHub sideloading preview, not a Pebble App Store build. It uses the official 4.44 scaffold plus the three public dark-mode SDK veneers from the PebbleOS v4.48.2 tag. The preview code is the same as the verified predecessor apart from release metadata. See SHA256SUMS.txt. Do not treat this overlay as an official SDK release.
