@@ -717,3 +717,52 @@ test('unrelated malformed declarations cannot suppress a valid activity action o
   f.pebble.emit('music','track',envelope(MUSIC,[{instanceId:'track',properties:{title:prop('Present song'),playing:bool(true)}}]));
   assert.equal(f.source.snapshot().activities[0].title,'Present song');f.source.stop();
 });
+
+test('unchanged and appearance-only settings keep live activity and command bindings',async()=>{
+  const f=runtimeFixture();
+  await flush();f.time.advance(0);
+  f.pebble.emit('music','track',envelope(MUSIC,[{instanceId:'track',properties:{title:prop('Still playing'),playing:bool(true)}}]));
+  f.time.advance(0);
+  const oldTrack=f.frame().items.find(item=>item.title==='Still playing');
+  assert.ok(oldTrack);
+  const count=f.pebble.subscriptions.length;
+  const frames=()=>f.pebble.sent.filter(m=>m[protocol.keys.DB_DATA]).length;
+  const before=frames();
+  f.runtime.configure(minimal());
+  f.time.advance(0);
+  assert.equal(frames(),before,'identical saves send no replacement snapshot');
+  assert.equal(f.pebble.subscriptions.length,count);
+
+  f.runtime.configure({...minimal(),dark:true});
+  f.time.advance(0);
+  assert.equal(frames(),before+1);
+  assert.equal(Buffer.from(f.pebble.sent.filter(m=>m[protocol.keys.DB_DATA]).at(-1)[protocol.keys.DB_DATA])[23],1);
+  assert.deepEqual(f.frame().items.find(item=>item.title==='Still playing'),oldTrack);
+  assert.equal(f.pebble.subscriptions.length,count);
+  assert.ok(f.pebble.subscriptions.every(s=>!s.closed));
+
+  settings.save(f.storage,minimal());
+  f.runtime.reloadSettings();
+  f.time.advance(0);
+  assert.deepEqual(f.frame().items.find(item=>item.title==='Still playing'),oldTrack);
+  assert.equal(f.pebble.subscriptions.length,count,'external appearance readback does not reconnect sources');
+  f.runtime.message(native(f.pebble,protocol.op.OPEN,55,2,{DB_TOKEN:oldTrack.token,DB_VERSION:oldTrack.version}));
+  await flush();
+  assert.deepEqual(f.pebble.invocations.at(-1)?.args,{uuid:MUSIC_APP},'original selection keeps its exact app binding');
+  f.runtime.configure({...minimal(),showNotifications:false});
+  assert.ok(f.pebble.subscriptions.slice(0,count).every(s=>s.closed),'source settings still replace old handles');
+  f.runtime.stop();
+});
+
+test('native session cancel drops queued phone publishing and source timers',()=>{
+  const f=runtimeFixture();
+  f.pebble.emit('music','track',envelope(MUSIC,[{instanceId:'track',properties:{title:prop('Queued')}}]));
+  const before=f.pebble.sent.length;
+  f.runtime.message(native(f.pebble,protocol.op.CANCEL,55,2));
+  assert.equal(f.time.count(),1,'only the independent bounded UI-preference retry retains a timer');
+  f.time.advance(0);
+  assert.equal(f.pebble.sent.length,before);
+  assert.ok(f.pebble.subscriptions.every(s=>s.closed));
+  f.runtime.stop();
+  assert.equal(f.time.count(),0);
+});

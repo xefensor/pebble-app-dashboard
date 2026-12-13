@@ -1,4 +1,3 @@
-- Refreshed XOCE launcher icon.
-- Fixed late delivery checks interfering with edits and Save.
-- Reduced repeated status announcements and shortened setup help.
-- Clearer appearance choices preserve the saved Light or Dark fallback.
+Keyboard focus follows pins and activities as you move them. Removing a pin returns focus to Edit or Add. Settings stop polling after the watch confirms a change.
+
+Light and Dark are available as manual choices. Automatic system appearance is not included in this release.

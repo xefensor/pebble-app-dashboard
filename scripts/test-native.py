@@ -48,4 +48,8 @@ subprocess.run([compiler,'-std=c99','-Wall','-Wextra','-Werror','-pedantic','-It
  'src/c/dashboard_ui_preferences.c','tests/native/test_ui_preferences.c','-o',str(build/'test_ui_preferences')],cwd=root,check=True)
 subprocess.run([str(build/'test_ui_preferences')],cwd=root,check=True)
 
+subprocess.run([compiler,'-std=c99','-Wall','-Wextra','-Werror','-pedantic','-Isrc/c',
+ 'tests/native/test_battery.c','-o',str(build/'test_battery')],cwd=root,check=True)
+subprocess.run([str(build/'test_battery')],cwd=root,check=True)
+
 subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests", "-p", "test_round_collection.py"], cwd=root, check=True)

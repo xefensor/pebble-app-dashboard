@@ -8,15 +8,12 @@ A current activity, the latest available notification and two configurable pins 
 
 ## Download
 
-**Dashboard 1.0.2 is published in [Pebble Store](https://apps.repebble.com/603d814e961c40308c98ce63).**
+**Dashboard 1.0.3 is published in [Pebble Store](https://apps.repebble.com/603d814e961c40308c98ce63).**
 The [product page](https://xefensor.github.io/xoce/projects/dashboard/) provides installation, setup, support and privacy links.
 
-Matching [GitHub release v1.0.2](https://github.com/xefensor/pebble-app-dashboard/releases/tag/v1.0.2):
+[Exact Store PBW](https://appstore-api.repebble.com/api/assets/pbw/603d814e961c40308c98ce63/1.0.3/f3cc2885-d0af-47e0-a93f-fedf6986f045.pbw) · [SHA-256 and publication record](store/publication.json)
 
-- [PBW](https://github.com/xefensor/pebble-app-dashboard/releases/download/v1.0.2/Dashboard-1.0.2.pbw)
-- [Source](https://github.com/xefensor/pebble-app-dashboard/releases/download/v1.0.2/Dashboard-1.0.2-source.zip)
-- [Debug files](https://github.com/xefensor/pebble-app-dashboard/releases/download/v1.0.2/Dashboard-1.0.2-debug.zip)
-- [Checksums](https://github.com/xefensor/pebble-app-dashboard/releases/download/v1.0.2/SHA256SUMS.txt)
+The GitHub Follow Pebble preview is a separate sideload build.
 
 Install one PBW through the Pebble phone app. It includes the watchapp and its phone-side components; no separate library installation is needed. Earlier releases remain available in [release history](https://github.com/xefensor/pebble-app-dashboard/releases).
 
@@ -64,7 +61,7 @@ npm run check:artifact
 ```
 
 [Contributor guide](CONTRIBUTING.md) · [Release workflow](docs/RELEASING.md) · [History index](docs/history/index.md).
-Development outputs belong in ignored `build/`; published archives stay frozen. The current bundled UI package is 0.1.3; Activities is bundled at 0.4.5.
+Development outputs belong in ignored `build/`; published archives stay frozen. The published package bundles Activities **0.4.6-dev.4**, XOCE UI **0.1.4-dev.2**. These are exact snapshots, not the standalone library releases.
 
 ## Licence
 
